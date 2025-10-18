@@ -1,48 +1,67 @@
-"""The interface between scenes and ffmpeg."""
+"""场景与 FFmpeg 之间的接口：负责将渲染的帧序列合成为视频文件，支持音频添加、字幕嵌入、多种格式导出（如 MP4、GIF、PNG），
+是 Manim 动画最终输出的核心组件。"""
 
 from __future__ import annotations
 
-__all__ = ["SceneFileWriter"]
+__all__ = ["SceneFileWriter"]  # 仅导出 SceneFileWriter 类供外部使用
 
 import json
 import shutil
-from fractions import Fraction
+from fractions import Fraction  # 处理分数（用于精确帧率计算）
 from pathlib import Path
-from queue import Queue
-from tempfile import NamedTemporaryFile, _TemporaryFileWrapper
-from threading import Thread
+from queue import Queue  # 线程安全的队列（用于帧数据传递）
+from tempfile import NamedTemporaryFile, _TemporaryFileWrapper  # 临时文件处理
+from threading import Thread  # 多线程处理（渲染与写入并行）
 from typing import TYPE_CHECKING, Any
 
-import av
+import av  # 基于 FFmpeg 的多媒体处理库（核心依赖）
 import numpy as np
-import srt
-from PIL import Image
-from pydub import AudioSegment
+import srt  # SRT 字幕格式处理
+from PIL import Image  # 图像处理（用于保存单帧为 PNG）
+from pydub import AudioSegment  # 音频处理（支持多种格式转换）
 
-from manim import __version__
+from manim import __version__  # Manim 版本信息（用于元数据）
 
 from .. import config, logger
-from .._config.logger_utils import set_file_logger
-from ..constants import RendererType
+from .._config.logger_utils import set_file_logger  # 配置文件日志
+from ..constants import RendererType  # 渲染器类型（ Cairo / OpenGL）
 from ..utils.file_ops import (
-    add_extension_if_not_present,
-    add_version_before_extension,
-    guarantee_existence,
-    is_gif_format,
-    is_png_format,
-    modify_atime,
-    write_to_movie,
+    add_extension_if_not_present,  # 确保文件名带扩展名
+    add_version_before_extension,  # 在扩展名前添加版本号（避免覆盖）
+    guarantee_existence,  # 确保输出目录存在
+    is_gif_format,  # 判断是否为 GIF 格式
+    is_png_format,  # 判断是否为 PNG 格式
+    modify_atime,  # 修改文件访问时间
+    write_to_movie,  # 调用 FFmpeg 合成视频的工具函数
 )
-from ..utils.sounds import get_full_sound_file_path
-from .section import DefaultSectionType, Section
+from ..utils.sounds import get_full_sound_file_path  # 获取音频文件完整路径
+from .section import DefaultSectionType, Section  # 场景片段管理（用于分段导出）
 
+# 仅在类型检查时导入（避免循环依赖）
 if TYPE_CHECKING:
-    from av.container.output import OutputContainer
-    from av.stream import Stream
+    from av.container.output import OutputContainer  # FFmpeg 输出容器
+    from av.stream import Stream  # FFmpeg 流（视频/音频）
 
-    from manim.renderer.cairo_renderer import CairoRenderer
-    from manim.renderer.opengl_renderer import OpenGLRenderer
-    from manim.typing import PixelArray, StrPath
+    from manim.renderer.cairo_renderer import CairoRenderer  # Cairo 渲染器
+    from manim.renderer.opengl_renderer import OpenGLRenderer  # OpenGL 渲染器
+    from manim.typing import PixelArray, StrPath  # 像素数组类型、路径类型
+
+
+class SceneFileWriter:
+    """
+    场景文件写入器：协调渲染器输出的帧数据，通过 FFmpeg 合成为视频/动图/图片，
+    支持添加音频、字幕、元数据，处理分段导出和进度跟踪，是动画输出的最终执行者。
+    
+    核心功能：
+    - 接收渲染器生成的帧数据，按顺序写入临时文件或直接编码；
+    - 支持多种输出格式（MP4、GIF、PNG），自动选择合适的编码方式；
+    - 整合音频文件，与视频帧同步；
+    - 嵌入字幕、版本信息等元数据；
+    - 支持分段导出（将动画按片段拆分为多个文件）；
+    - 多线程处理（渲染与写入并行，提升效率）。
+    """
+    # 类实现细节将包含帧队列管理、FFmpeg 编码配置、音频处理、
+    # 字幕嵌入、文件格式转换等核心逻辑，此处省略具体方法实现。
 
 
 def to_av_frame_rate(fps: float) -> Fraction:
